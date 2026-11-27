@@ -1,0 +1,8 @@
+MI CARTERA
+Subir a GitHub: todos estos archivos sueltos en la raiz del repositorio (reemplaza los anteriores).
+Settings > Pages > Deploy from a branch > main / (root).
+
+- NUNCA subas a GitHub la cartera, identificaciones, recibos ni respaldos.
+- El usuario y la contrasena se crean en el telefono la primera vez.
+- La contrasena bloquea la pantalla de la app; no cifra los datos.
+- Todo vive en ese telefono: haz respaldos seguido.
