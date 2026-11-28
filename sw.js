@@ -1,6 +1,13 @@
-// Primero intenta internet (para recibir cambios); sin señal usa la copia guardada
-const V='cartera-v5',F=['./','index.html'];
-self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(V).then(c=>c.addAll(F)))});
+// Abre de inmediato con la copia guardada y busca cambios en segundo plano (para la siguiente vez)
+const V='cartera-v6';
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(V).then(c=>c.add(new Request('./',{cache:'reload'}))))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('cartera-')&&x!==V).map(x=>caches.delete(x)))).then(()=>clients.claim())));
-self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;
-  e.respondWith(fetch(e.request).then(r=>{if(r.ok){const c=r.clone();caches.open(V).then(x=>x.put(e.request,c))}return r}).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
+self.addEventListener('fetch',e=>{
+  const u=new URL(e.request.url);
+  if(e.request.method!=='GET'||u.origin!==location.origin)return;
+  const llave=e.request.mode==='navigate'?'./':e.request;
+  const caja=caches.open(V);
+  const red=fetch(e.request.url,{cache:'no-cache'}).then(async r=>{if(r.ok)await(await caja).put(llave,r.clone());return r});
+  e.waitUntil(red.catch(()=>{}));
+  e.respondWith(caja.then(c=>c.match(llave)).then(g=>g||red));
+});
