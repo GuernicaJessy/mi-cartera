@@ -1,5 +1,5 @@
 // Abre de inmediato con la copia guardada y busca cambios en segundo plano (para la siguiente vez)
-const V='cartera-v6';
+const V='cartera-v7';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(V).then(c=>c.add(new Request('./',{cache:'reload'}))))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('cartera-')&&x!==V).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 self.addEventListener('fetch',e=>{

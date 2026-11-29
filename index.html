@@ -30,8 +30,10 @@ table{border-collapse:collapse;background:#fff;font-size:12px}td{border:1px soli
 #c{flex:1;overflow:auto;padding:10px 12px}.msg{background:#fff;border-radius:18px 18px 18px 5px;padding:10px 14px;margin:8px 30px 8px 0;font-size:17px;overflow-wrap:anywhere;box-shadow:0 2px 8px #0001}.msg.yo{background:#2563eb;color:#fff;margin:8px 0 8px 40px;border-radius:18px 18px 5px 18px}.msg button{font-size:15px;margin-top:8px;min-height:46px}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:6px 12px;flex:none}.chips button{width:auto;flex:none;min-height:42px;font-size:15px;white-space:nowrap;color:#4c1d95}
 .en{display:flex;gap:8px;padding:8px 12px 12px}.en button{width:58px;flex:none;padding:0}
+.tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:10px 0}.tabs button{font-size:15px;padding:8px 4px}
+.amarillo{background:#fde047;border:0;color:#422006}.card.aviso{background:#fef9c3;border-left:8px solid #eab308}.etq{font-size:14px;font-weight:800;color:#854d0e}
 </style></head><body>
-<header><div><b>Mi Cartera</b> <span>v6</span><div id="res"></div></div><button id="sos" hidden>SOS</button></header><main id="m"></main>
+<header><div><b>Mi Cartera</b> <span>v7</span><div id="res"></div><small id="nube" style="color:#fff"></small></div><button id="sos" hidden>SOS</button></header><main id="m"></main>
 <button id="fab" hidden aria-label="Abrir asistente"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M9.7 8.6a2.4 2.4 0 1 1 3.3 2.2c-.7.3-1 .7-1 1.3"/><path d="M12 14h.01"/></svg></button>
 <section id="bot" hidden></section>
 <script>onerror=(m,f,l)=>{document.getElementById('m').insertAdjacentHTML('afterbegin','<p><b>Error:</b> '+String(m).replace(/</g,'&lt;')+' (línea '+l+')</p>')}</script><script>
@@ -132,7 +134,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 <script>
 const KEY='cartera-v1', OK='RECUP OK', PAR='PARCIAL OK';
 const MOTIVOS=['NO LA CONOCEN','NO LO CONOCEN','NO HAY NUMERO','VACIA','ABANDONADA','CAMBIO DOMICILIO','NO TIENE EQUIPOS','NVO INQUILINO','SIN ETIQUETA','NO ACCESO','SE NEGO','EN EE UU','MURIO'];
-let R=[], vista='pend', q='', zona='', actual=null, scroll=0;
+let R=[], vista='pend', q='', zona='', actual=null, verMax=40;
+try{({vista='pend',q='',zona=''}=JSON.parse(sessionStorage.getItem('cartera-vista'))||{})}catch(e){}
 try{R=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -142,7 +145,7 @@ const recup=r=>/^(RECUP|PARCIAL)/.test(r.est);
 const clave=r=>r.k||(r.k=r.cta+'|'+(r.series[0]||''));
 const nombreZona=z=>z==='X'?'SIN ZONA (X)':'ZONA '+z;
 const zonas=()=>[...new Set(R.map(r=>r.zona).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
-function guardar(){try{localStorage.setItem(KEY,JSON.stringify(R));return true}catch(e){alert('No se pudo guardar en el teléfono. Descarga el reporte y un respaldo.');return false}}
+function guardar(){try{localStorage.setItem(KEY,JSON.stringify(R));programaNube();return true}catch(e){alert('No se pudo guardar en el teléfono. Descarga el reporte y un respaldo.');return false}}
 function txt(c){let v=c.value;if(v==null)return'';if(typeof v==='object'){if(v instanceof Date)v=v.toISOString().slice(0,10);else if(v.richText)v=v.richText.map(t=>t.text).join('');else if('result'in v)v=v.result;else if(v.text)v=v.text;else v=''}return String(v??'').trim()}
 
 /* ---------- Leer cartera ---------- */
@@ -152,7 +155,7 @@ function leerHoja(ws){
     const col=re=>h.findIndex(x=>x&&re.test(x));
     const k={cta:col(/^(CTA|CUENTA)/),col:col(/^COL/),calle:col(/^CALLE/),num:col(/^(NO\.?|NUM.*)$/),nom:col(/^NOMBRE/)};
     if(k.cta<0||k.calle<0)continue;
-    k.mot=col(/^(MOTIVO|ESTATUS|STATUS)/);k.eq=col(/^EQUIPOS?/);k.fecha=col(/^FECHA/);k.nota=col(/^NOTA/);
+    k.mot=col(/^(MOTIVO|ESTATUS|STATUS)/);k.eq=col(/^EQUIPOS?/);k.fecha=col(/^FECHA/);k.aviso=col(/^AVISO/);k.nota=col(/^NOTA/);
     // En su cartera esas columnas van sin título: están entre "No" y "NOMBRE"
     if(k.mot<0&&k.num>0&&k.nom-k.num>=2)k.mot=k.num+1;
     if(k.eq<0&&k.nom-k.num>=3)k.eq=k.nom-1;
@@ -163,7 +166,7 @@ function leerHoja(ws){
       if(!g(k.cta))continue;
       const z=k.cta>1?norm(g(1)):'';
       const r={cta:g(k.cta),col:g(k.col),calle:g(k.calle),num:g(k.num),nom:g(k.nom),eq:g(k.eq),
-        tels:tels.map(g).filter(Boolean),series:series.map(g).filter(Boolean),est:norm(g(k.mot)).replace(/\s+/g,' '),fecha:g(k.fecha),nota:g(k.nota),esc:[],zona:/^(\d{1,2}|X)$/.test(z)?z:''};
+        tels:tels.map(g).filter(Boolean),series:series.map(g).filter(Boolean),est:norm(g(k.mot)).replace(/\s+/g,' '),fecha:g(k.fecha),nota:g(k.nota),aviso:g(k.aviso),esc:[],zona:/^(\d{1,2}|X)$/.test(z)?z:''};
       if(r.est===OK)r.esc=[...r.series];
       clave(r);out.push(r);
     }
@@ -172,6 +175,7 @@ function leerHoja(ws){
   return null;
 }
 async function importar(file){
+  if(soloConsulta())return;
   const av=$('#av2');if(av)av.textContent='Leyendo el archivo, espera…';
   try{
     const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());
@@ -183,10 +187,12 @@ async function importar(file){
     const prev=new Map(R.map(r=>[clave(r),r]));
     nuevos.forEach(r=>{const p=prev.get(r.k);if(!p)return;
       if(p.fecha||p.ed)Object.assign(r,{est:p.est,fecha:p.fecha,nota:p.nota,esc:p.esc,gps:p.gps});
+      if(p.aviso)r.aviso=p.aviso;
       if(p.ed)Object.assign(r,{ed:true,col:p.col,calle:p.calle,num:p.num,nom:p.nom,eq:p.eq,tels:p.tels,series:p.series})});
-    const set=new Set(nuevos.map(r=>r.k)),fuera=R.filter(r=>(r.fecha||r.ed)&&!set.has(r.k)).length;
+    const set=new Set(nuevos.map(r=>r.k)),fuera=R.filter(r=>(r.fecha||r.ed||r.aviso)&&!set.has(r.k)).length;
     if(fuera&&!confirm(`Hay ${fuera} cuentas con cambios tuyos que no vienen en este archivo y se quitarán de la lista. ¿Ya descargaste tu reporte y quieres continuar?`))return;
     const antes=R;R=nuevos;if(!guardar()){R=antes;return}
+    nuevaBase();
     await guardarArchivo('Cartera recibida',file.name,file);
     zona='';q='';vista='pend';alert(`Listo: ${R.length} cuentas en ${zonas().length} zonas.`);lista();
   }catch(e){console.error(e);alert('No pude leer el archivo. Debe ser un Excel .xlsx')}
@@ -195,34 +201,34 @@ async function importar(file){
 
 /* ---------- Lista ---------- */
 const enZona=()=>R.filter(r=>!zona||r.zona===zona);
-function filtrados(){const t=norm(q);return enZona().filter(r=>(vista==='pend'?!r.est:!!r.est)&&(!t||norm([r.cta,r.col,r.calle,r.num,r.nom,...r.series].join(' ')).includes(t))).sort(comparar)}
+function filtrados(){const t=norm(q);return enZona().filter(r=>(vista==='pend'?!r.est:vista==='aviso'?!r.est&&r.aviso:!!r.est)&&(!t||norm([r.cta,r.col,r.calle,r.num,r.nom,...r.series].join(' ')).includes(t))).sort(comparar)}
 function resumen(){const h=R.filter(r=>r.fecha===hoy());$('#res').textContent=R.length?`Pendientes ${R.filter(r=>!r.est).length} · Hoy: ${h.filter(recup).length} recup., ${h.filter(r=>r.est&&!recup(r)).length} neg.`:''}
 function lista(){
   if(!abierto)return acceso();
-  actual=null;resumen();
+  actual=null;pantallaActual=lista;recuerda();resumen();
   const pend=z=>R.filter(r=>!r.est&&(!z||r.zona===z)).length;
   $('#m').innerHTML=`<div class="menu"><button id="docs"><i>📁</i>Mis archivos</button><button id="rutas"><i>🗺️</i>Mi recorrido</button><button id="aj"><i>💾</i>Respaldo</button></div>`
   +(R.length?`<h3>Cartera</h3><select id="z"><option value="">CARTERA GENERAL (${pend('')} pendientes)</option>${zonas().map(z=>`<option value="${esc(z)}" ${z===zona?'selected':''}>${esc(nombreZona(z))} (${pend(z)} pendientes)</option>`).join('')}</select>
-  <div class="g"><button id="vp" class="${vista==='pend'?'az':''}">Pendientes</button><button id="vh" class="${vista==='hechas'?'az':''}">Ya marcadas</button></div>
+  <div class="tabs"><button data-t="pend" class="${vista==='pend'?'az':''}">Pendientes</button><button data-t="aviso" class="${vista==='aviso'?'amarillo':''}">Avisos (${enZona().filter(r=>!r.est&&r.aviso).length})</button><button data-t="hechas" class="${vista==='hechas'?'az':''}">Ya marcadas</button></div>
   <input id="q" placeholder="Buscar calle, nombre, cuenta o serie" value="${esc(q)}">
   <h3>Orden de visitas</h3><select id="o">${[['colonia','Por colonia y calle'],['ruta','Ruta sugerida desde donde estoy'],['manual','Yo lo acomodo']].map(([v,t])=>`<option value="${v}" ${O.modo===v?'selected':''}>${t}</option>`).join('')}</select>
   ${O.modo==='ruta'?'<button id="calc" class="az s">Calcular ruta desde mi ubicación</button><small>Aproximada, por cercanía de colonias de la zona elegida. Solo se envían nombres de colonias a <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank">OpenStreetMap</a>. © OpenStreetMap</small>':''}
-  ${vista==='pend'?'<button id="sig" class="s">🗺️ Ver las siguientes 4 en Maps</button>':''}<div id="l"></div>
+  ${vista!=='hechas'?'<button id="sig" class="s">🗺️ Ver las siguientes 4 en Maps</button>':''}<div id="l"></div>
   <h3>Reporte</h3><input type="date" id="d" value="${hoy()}"><button id="rep" class="ve s">Crear Excel del día</button>`:'<p>Para empezar, carga el Excel de la cartera.</p>')
   +`<label class="btn s">Cargar cartera (Excel)<input type="file" id="f" accept=".xlsx" hidden></label><small id="av2"></small>`;
   $('#f').onchange=e=>e.target.files[0]&&importar(e.target.files[0]);
   $('#docs').onclick=()=>abrir(archivos);$('#rutas').onclick=()=>abrir(recorridos);$('#aj').onclick=()=>abrir(ajustes);
   if(!R.length)return;
-  $('#z').onchange=e=>{zona=e.target.value;lista()};
+  $('#z').onchange=e=>{zona=e.target.value;verMax=40;lista()};
   $('#o').onchange=e=>{if(e.target.value==='manual'&&!O.manual.length)O.manual=[...R].sort(porCalle).map(clave);O.modo=e.target.value;guardarO();lista()};
   if($('#calc'))$('#calc').onclick=calcularRuta;if($('#sig'))$('#sig').onclick=siguientes;
-  $('#vp').onclick=()=>{vista='pend';lista()};$('#vh').onclick=()=>{vista='hechas';lista()};
-  $('#q').oninput=e=>{q=e.target.value;tarjetas()};
+  $$('[data-t]').forEach(b=>b.onclick=()=>pestana(b.dataset.t));
+  $('#q').oninput=e=>{q=e.target.value;verMax=40;recuerda();tarjetas()};
   $('#rep').onclick=()=>reporte($('#d').value);tarjetas();
 }
-function tarjetas(max=40){
+function tarjetas(max=verMax){verMax=max;
   const f=filtrados();let c=null;const mover=O.modo==='manual'&&vista==='pend';
-  $('#l').innerHTML=f.slice(0,max).map((r,i)=>{const t=O.modo!=='manual'&&r.col!==c?`<h3>${esc(c=r.col)}</h3>`:'';return t+`<div class="card ${r.est?(recup(r)?'ok':'neg'):''}" data-i="${i}"><b>${esc(r.calle)} ${esc(r.num)}</b><br>${esc(r.nom)}<br><small>${esc(r.col)} · Cta ${esc(r.cta)} · ${esc(r.eq||'?')} equipo(s)${r.est?' · <b>'+esc(r.est)+'</b>':''}</small>${mover?`<div class="g"><button data-s="-1">▲ Subir</button><button data-s="1">▼ Bajar</button></div><button data-s="0">⏫ Poner primero</button>`:''}</div>`}).join('')
+  $('#l').innerHTML=f.slice(0,max).map((r,i)=>{const t=O.modo!=='manual'&&r.col!==c?`<h3>${esc(c=r.col)}</h3>`:'';return t+`<div class="card ${r.est?(recup(r)?'ok':'neg'):r.aviso?'aviso':''}" data-i="${i}">${!r.est&&r.aviso?`<span class="etq">📝 Aviso dejado ${esc(r.aviso)}</span><br>`:''}<b>${esc(r.calle)} ${esc(r.num)}</b><br>${esc(r.nom)}<br><small>${esc(r.col)} · Cta ${esc(r.cta)} · ${esc(r.eq||'?')} equipo(s)${r.est?' · <b>'+esc(r.est)+'</b>':''}</small>${mover?`<div class="g"><button data-s="-1">▲ Subir</button><button data-s="1">▼ Bajar</button></div><button data-s="0">⏫ Poner primero</button>`:''}</div>`}).join('')
    +(f.length>max?`<button id="mas">Ver más (${f.length-max})</button>`:'')+(f.length?'':'<p>No hay cuentas aquí.</p>');
   $$('.card[data-i]').forEach(el=>el.onclick=()=>abrir(()=>detalle(f[el.dataset.i])));
   $$('[data-s]').forEach(b=>b.onclick=e=>{e.stopPropagation();mueve(f[b.closest('.card').dataset.i],+b.dataset.s,max)});
@@ -231,7 +237,8 @@ function tarjetas(max=40){
 
 /* ---------- Detalle de una cuenta ---------- */
 function marcar(r,est,series){
-  const a={...r};Object.assign(r,{est,fecha:est?hoy():'',esc:series??(est?[]:r.esc),gps:undefined});
+  if(soloConsulta())return;
+  const a={...r};Object.assign(r,{est,fecha:est?hoy():'',esc:series??(est?[]:r.esc),gps:undefined,t:1});
   if(!guardar()){Object.assign(r,a);return}
   if(est)registrarVisita(r);
   history.back();
@@ -247,17 +254,20 @@ function detalle(r){
   <input id="ns" placeholder="Escribe otra serie" autocapitalize="characters"><button id="as" class="s">➕ Agregar serie</button>
   ${'BarcodeDetector'in window?'<label class="btn s">📷 Foto al código de barras<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>':''}
   <button id="ok" class="ve s">✔ RECUPERADO (todos)</button><button id="par" class="am s">Recuperado PARCIAL (solo palomeados)</button>
+  ${r.est?'':`<button id="avi" class="amarillo s">📝 No abrieron: dejé aviso de visita</button>${r.aviso?`<small>Último aviso: ${esc(r.aviso)}</small><button id="qav">Quitar aviso</button>`:''}`}
   <h3>No se recuperó</h3><select id="mo"><option value="">Elige el motivo…</option>${[...new Set([...MOTIVOS,...O.motivos,...(r.est&&!recup(r)?[r.est]:[])])].map(m=>`<option ${m===r.est?'selected':''}>${esc(m)}</option>`).join('')}<option value="+">➕ Otro motivo (agregar)</option></select>
   <button id="gm" class="az s">Guardar motivo</button>
   <h3>Nota</h3><input id="n" value="${esc(r.nota)}" placeholder="Opcional">
   ${r.est?'<button id="del" class="ro s">Quitar marca (volver a pendiente)</button>':''}`;
   const redibuja=()=>{const y=scrollY;detalle(r);scrollTo(0,y)};
-  const agrega=s=>{s=norm(s).replace(/\s+/g,'');if(!s)return;if(!r.series.some(x=>norm(x)===s)){r.series.push(s);r.ed=true}const real=r.series.find(x=>norm(x)===s);if(!r.esc.includes(real))r.esc.push(real);guardar();redibuja()};
-  $('#v').onclick=()=>history.back();$('#ed').onclick=()=>editar(r);
+  const agrega=s=>{if(soloConsulta())return;s=norm(s).replace(/\s+/g,'');if(!s)return;if(!r.series.some(x=>norm(x)===s)){r.series.push(s);r.ed=true}const real=r.series.find(x=>norm(x)===s);if(!r.esc.includes(real))r.esc.push(real);guardar();redibuja()};
+  $('#v').onclick=()=>history.back();$('#ed').onclick=()=>{if(!soloConsulta())abrir(()=>editar(r))};
   $$('[data-c]').forEach(c=>c.onchange=()=>{r.esc=$$('[data-c]:checked').map(x=>r.series[x.dataset.c]);r.ed=true;guardar()});
   $('#as').onclick=()=>agrega($('#ns').value);
   $('#ok').onclick=()=>{if(confirm(`¿Recibiste TODOS los equipos (${r.series.length} series)?`))marcar(r,OK,[...r.series])};
   $('#par').onclick=()=>{if(!r.esc.length)return alert('Primero palomea o agrega las series que recibiste.');marcar(r,PAR,[...r.esc])};
+  if($('#avi'))$('#avi').onclick=()=>{if(soloConsulta())return;r.aviso=hoy();r.t=1;if(!guardar())return;registrarVisita(r,'AVISO DE VISITA');history.back()};
+  if($('#qav'))$('#qav').onclick=()=>{if(soloConsulta())return;r.aviso='';r.t=1;guardar();redibuja()};
   $('#mo').onchange=e=>{if(e.target.value!=='+')return;const m=norm(prompt('Escribe el nuevo motivo'));if(!m){e.target.value='';return}
     if(!MOTIVOS.includes(m)&&!O.motivos.includes(m)){O.motivos.push(m);guardarO()}
     if(![...e.target.options].some(o=>o.value===m))e.target.add(new Option(m,m),e.target.options.length-1);e.target.value=m};
@@ -272,15 +282,16 @@ function detalle(r){
   }catch(x){alert('No se pudo leer la foto.')}};
 }
 function editar(r){
+  actual='editar';
   const campos=[['col','Colonia'],['calle','Calle'],['num','Número'],['nom','Nombre'],['eq','Equipos']];
   $('#m').innerHTML=`<h3>Modificar cuenta ${esc(r.cta)}</h3>${campos.map(([k,t])=>`<label class="t">${t}</label><input data-k="${k}" value="${esc(r[k])}">`).join('')}
   <label class="t">Teléfonos (uno por renglón)</label><textarea id="et" rows="3">${esc(r.tels.join('\n'))}</textarea>
   <label class="t">Números de serie (uno por renglón)</label><textarea id="es" rows="6">${esc(r.series.join('\n'))}</textarea>
   <button id="gu" class="ve s">Guardar cambios</button><button id="ca">Cancelar</button>`;
   scrollTo(0,0);
-  $('#ca').onclick=()=>detalle(r);
+  $('#ca').onclick=()=>history.back();
   $('#gu').onclick=()=>{const l=s=>[...new Set($(s).value.split('\n').map(x=>x.trim()).filter(Boolean))];
-    $$('[data-k]').forEach(i=>r[i.dataset.k]=i.value.trim());r.tels=l('#et');r.series=l('#es');r.esc=r.esc.filter(s=>r.series.includes(s));r.ed=true;guardar();detalle(r);scrollTo(0,0)};
+    $$('[data-k]').forEach(i=>r[i.dataset.k]=i.value.trim());r.tels=l('#et');r.series=l('#es');r.esc=r.esc.filter(s=>r.series.includes(s));r.ed=true;guardar();history.back()};
 }
 
 /* ---------- Excel con su formato ---------- */
@@ -293,13 +304,13 @@ async function crearExcel(fecha){
   const hoja=(nombre,titulo,filas,completa)=>{
     const ws=wb.addWorksheet(nombre,{pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:'3:3'}});
     const nt=completa?filas.reduce((m,r)=>Math.max(m,r.tels.length),3):0,ns=completa?filas.reduce((m,r)=>Math.max(m,r.series.length),5):0;
-    const heads=['','','CTA','COL.','CALLE','No.','MOTIVO','EQUIPOS','NOMBRE',...(completa?[...rell([],nt).map((_,i)=>'TEL '+(i+1)),'EQUIPOS',...rell([],ns).map((_,i)=>'Serie '+(i+1)),'FECHA','NOTA']:[])];
-    [4,5,10,20,24,8,19,5,32,...(completa?[...Array(nt).fill(11),5,...Array(ns).fill(19),11,25]:[])].forEach((w,i)=>ws.getColumn(i+1).width=w);
+    const heads=['','','CTA','COL.','CALLE','No.','MOTIVO','EQUIPOS','NOMBRE',...(completa?[...rell([],nt).map((_,i)=>'TEL '+(i+1)),'EQUIPOS',...rell([],ns).map((_,i)=>'Serie '+(i+1)),'FECHA','NOTA','AVISO']:[])];
+    [4,5,10,20,24,8,19,5,32,...(completa?[...Array(nt).fill(11),5,...Array(ns).fill(19),11,25,11]:[])].forEach((w,i)=>ws.getColumn(i+1).width=w);
     ws.mergeCells('B2:I2');const t=ws.getCell('B2');t.value={richText:[{text:titulo,font:{name:'Arial Narrow',size:22,bold:true,italic:true}},{text:'\n'+f,font:{...F,size:10,bold:true}}]};
     t.alignment={horizontal:'right',vertical:'bottom',wrapText:true};ws.getRow(2).height=50;ws.getRow(3).height=48;
     heads.forEach((h,i)=>{const c=ws.getRow(3).getCell(i+1);c.value=h;c.border=B;c.font={...F,bold:true};c.fill=amarillo;c.alignment={horizontal:'center',vertical:'middle',textRotation:h==='EQUIPOS'?90:0}});
     filas.forEach((r,n)=>{
-      const v=[num(r.zona),n+1,num(r.cta),r.col,r.calle,num(r.num),r.est,num(r.eq),r.nom,...(completa?[...rell(r.tels,nt),num(r.eq),...rell(r.series,ns),r.fecha,r.nota]:[])];
+      const v=[num(r.zona),n+1,num(r.cta),r.col,r.calle,num(r.num),r.est,num(r.eq),r.nom,...(completa?[...rell(r.tels,nt),num(r.eq),...rell(r.series,ns),r.fecha,r.nota,r.aviso||'']:[])];
       const row=ws.getRow(n+4);v.forEach((x,i)=>{const c=row.getCell(i+1);c.value=x;c.border=B;c.font=i===6?{...F,italic:true}:F;if(i===6||i===7)c.alignment={horizontal:'center'};if(i===6&&r.est)c.fill=verde});
     });
     if(completa)ws.autoFilter={from:{row:3,column:1},to:{row:3,column:heads.length}};
@@ -308,6 +319,8 @@ async function crearExcel(fecha){
   hoja('CARTERA GENERAL','GENERAL',R,true);
   zonas().forEach(z=>hoja(nombreZona(z).replace(/[()]/g,''),nombreZona(z),R.filter(r=>r.zona===z),true));
   hoja('NEGATIVAS','NEGATIVAS',orden(dia.filter(r=>!recup(r))));
+  const avisos=orden(R.filter(r=>r.aviso===fecha&&!r.est));
+  if(avisos.length)hoja('AVISOS','AVISOS DE VISITA',avisos.map(r=>({...r,est:'AVISO DE VISITA'})));
   // ENTREGA: cuenta, estatus, cantidad y series recibidas
   const e=wb.addWorksheet('ENTREGA'),rec=orden(dia.filter(recup)),ns=rec.reduce((m,r)=>Math.max(m,r.esc.length),1);
   e.addRow([`ENTREGA ${f}`]).font={...F,size:14,bold:true};
@@ -319,7 +332,7 @@ async function crearExcel(fecha){
 }
 async function reporte(fecha){
   if(!fecha)return alert('Elige una fecha');
-  if(!R.some(r=>r.fecha===fecha)&&!confirm('No hay visitas marcadas en esa fecha. ¿Crear de todos modos?'))return;
+  if(!R.some(r=>r.fecha===fecha||r.aviso===fecha)&&!confirm('No hay visitas marcadas en esa fecha. ¿Crear de todos modos?'))return;
   const b=$('#rep');b.disabled=true;b.textContent='Creando Excel, espera…';await new Promise(f=>setTimeout(f,60));
   try{
     const nombre=`Reporte ${fecha}.xlsx`,archivo=new Blob([await crearExcel(fecha)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
@@ -328,7 +341,10 @@ async function reporte(fecha){
   }catch(e){console.error(e);alert('No se pudo crear el Excel.')}
   finally{b.disabled=false;b.textContent='Crear Excel del día'}
 }
-onpopstate=e=>{if(!abierto)return lista();if(e.state?.d===1&&actual==='ver')return archivos();lista();scrollTo(0,scroll)};
+onpopstate=async()=>{
+  const p=pila.pop();if(!abierto){pila=[];return lista()}
+  if(p){vista=p.vista;verMax=p.max;pantallaActual=p.f}else pantallaActual=lista;
+  await pantallaActual();scrollTo(0,p?p.y:0)};
 navigator.storage?.persist?.();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
@@ -336,8 +352,12 @@ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch((
 <script>
 const O=Object.assign({modo:'colonia',manual:[],motivos:[],orden:[],geo:{},contacto:{nombre:'',tel:''}},(()=>{try{return JSON.parse(localStorage.getItem('cartera-op'))}catch(e){}})());
 delete O.llave;
-function guardarO(){try{localStorage.setItem('cartera-op',JSON.stringify(O))}catch(e){alert('No se pudo guardar')}}
-function abrir(pantalla){scroll=scrollY;history.pushState({d:1},'');scrollTo(0,0);pantalla()}
+function guardarO(){try{localStorage.setItem('cartera-op',JSON.stringify(O));programaNube()}catch(e){alert('No se pudo guardar')}}
+let pila=[],pantallaActual=()=>lista();
+const paso=()=>{pila.push({f:pantallaActual,y:scrollY,vista,max:verMax});history.pushState({d:pila.length},'')};
+function abrir(pantalla){paso();pantallaActual=pantalla;scrollTo(0,0);pantalla()}
+function pestana(v){if(v===vista)return;paso();vista=v;verMax=40;lista();scrollTo(0,0)}
+function recuerda(){try{sessionStorage.setItem('cartera-vista',JSON.stringify({vista,q,zona}))}catch(e){}}
 const atras='<button id="v">← Regresar</button>', ligaAtras=()=>$('#v').onclick=()=>history.back();
 
 /* ---------- Acceso con usuario y contraseña (candado de pantalla en este teléfono) ---------- */
@@ -346,7 +366,7 @@ const login=()=>{try{return JSON.parse(localStorage.getItem('cartera-login'))}ca
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 async function resumir(clave,sal){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(clave),'PBKDF2',false,['deriveBits']);
   return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(sal),iterations:200000},k,256))}
-function entrar(){abierto=true;$('#fab').hidden=false;try{sessionStorage.setItem('cartera-abierto','1')}catch(e){}$('#sos').hidden=false;lista()}
+function entrar(){abierto=true;setTimeout(()=>{copiaDiaria();sincroniza()},1500);$('#fab').hidden=false;try{sessionStorage.setItem('cartera-abierto','1')}catch(e){}$('#sos').hidden=false;lista()}
 function acceso(){
   const L=login();$('#res').textContent='';$('#fab').hidden=$('#bot').hidden=true;$('#sos').hidden=false;
   $('#m').innerHTML=`<h3>${L?'Entrar':'Crea tu usuario'}</h3><label class="t">Usuario</label><input id="u" autocomplete="username" autocapitalize="off">
@@ -358,7 +378,7 @@ function acceso(){
     else{if(!u||c.length<6)return alert('Escribe un usuario y una contraseña de al menos 6 caracteres');if(c!==$('#c2').value)return alert('Las contraseñas no coinciden');
       const sal=hex(crypto.getRandomValues(new Uint8Array(16)));localStorage.setItem('cartera-login',JSON.stringify({u,sal,h:await resumir(c,sal)}));entrar()}};
   if($('#olv'))$('#olv').onclick=async()=>{if(prompt('Para volver a empezar se BORRA toda la información de esta app. Escribe BORRAR')!=='BORRAR')return;
-    ['cartera-v1','cartera-op','cartera-login'].forEach(k=>localStorage.removeItem(k));indexedDB.deleteDatabase('cartera-docs');indexedDB.deleteDatabase('cartera-rutas');location.reload()};
+    ['cartera-v1','cartera-op','cartera-login','cartera-nube','cartera-base'].forEach(k=>localStorage.removeItem(k));indexedDB.deleteDatabase('cartera-docs');indexedDB.deleteDatabase('cartera-rutas');location.reload()};
 }
 
 /* ---------- Orden y ruta sugerida ---------- */
@@ -415,7 +435,7 @@ function siguientes(){
 /* ---------- Archivos guardados en el teléfono ---------- */
 function base(nombre,almacen,llave,modo,accion){return new Promise((ok,mal)=>{
   const o=indexedDB.open(nombre,1);o.onupgradeneeded=()=>o.result.createObjectStore(almacen,llave);o.onerror=()=>mal(o.error);
-  o.onsuccess=()=>{const t=o.result.transaction(almacen,modo),q=accion(t.objectStore(almacen));t.oncomplete=()=>{o.result.close();ok(q.result)};t.onabort=t.onerror=()=>mal(t.error)};
+  o.onsuccess=()=>{const t=o.result.transaction(almacen,modo),q=accion(t.objectStore(almacen));t.oncomplete=()=>{o.result.close();if(modo==='readwrite')programaNube();ok(q.result)};t.onabort=t.onerror=()=>mal(t.error)};
 })}
 const bd=(modo,a)=>base('cartera-docs','d',{keyPath:'id',autoIncrement:true},modo,a);
 async function guardarArchivo(tipo,nombre,archivo){try{await bd('readwrite',s=>s.add({tipo,nombre,archivo,fecha:new Date().toLocaleString('es-MX')}))}catch(e){alert('No se pudo guardar una copia en "Mis archivos" (¿falta espacio?)')}}
@@ -428,7 +448,7 @@ async function archivos(){
   const tipos=['Identificación','Recibo','Importante','Otro'],l=todos.filter(d=>!filtroDocs||d.tipo===filtroDocs).reverse();
   $('#m').innerHTML=`${atras}<h3>Subir un archivo</h3><select id="t">${tipos.map(t=>`<option>${t}</option>`).join('')}</select>
   <label class="btn az s">⬆️ Subir foto, PDF o archivo<input id="df" type="file" hidden></label>
-  <h3>Guardados</h3><select id="ft"><option value="">Todos</option>${[...tipos,'Cartera recibida','Reporte'].map(t=>`<option ${t===filtroDocs?'selected':''}>${t}</option>`).join('')}</select>
+  <h3>Guardados</h3><select id="ft"><option value="">Todos</option>${[...tipos,'Cartera recibida','Reporte','Copia automática'].map(t=>`<option ${t===filtroDocs?'selected':''}>${t}</option>`).join('')}</select>
   ${l.map(d=>`<div class="card"><b>${esc(d.nombre)}</b><br><small>${esc(d.tipo)} · ${esc(d.fecha||'')}</small><div class="g"><button class="az" data-ver="${d.id}">👁️ Ver</button><button data-nom="${d.id}">✏️ Nombre</button><button data-env="${d.id}">📤 Enviar</button><button class="rojo" data-bor="${d.id}">🗑️ Borrar</button></div></div>`).join('')||'<p>No hay archivos aquí.</p>'}`;
   ligaAtras();$('#ft').onchange=e=>{filtroDocs=e.target.value;archivos()};
   $('#df').onchange=async e=>{const f=e.target.files[0];if(!f)return;await guardarArchivo($('#t').value,f.name,f);filtroDocs='';archivos()};
@@ -483,13 +503,13 @@ const bdr=(modo,a)=>base('cartera-rutas','r',{keyPath:'fecha'},modo,a);
 let cola=Promise.resolve();
 // Los cambios se hacen en fila para que dos visitas seguidas no se pisen
 function cambiaDia(fecha,cambio){return cola=cola.then(async()=>{const d=await bdr('readonly',s=>s.get(fecha))||{fecha};d.visitas=d.visitas||[];cambio(d.visitas);await bdr('readwrite',s=>s.put(d));if(actual==='rutas')recorridos()}).catch(e=>console.error(e))}
-function registrarVisita(r){
-  const fecha=r.fecha,v={id:Date.now()+Math.random(),hora:Date.now(),cta:r.cta,calle:r.calle,num:r.num,col:r.col,est:r.est,gps:null};
+function registrarVisita(r,tipo){
+  const fecha=tipo?r.aviso:r.fecha,v={id:Date.now()+Math.random(),hora:Date.now(),cta:r.cta,calle:r.calle,num:r.num,col:r.col,est:tipo||r.est,gps:null};
   cambiaDia(fecha,l=>l.push(v));
   const sinGps=()=>alert('La visita se guardó, pero sin ubicación. Revisa que el GPS esté encendido y con permiso.');
   if(!navigator.geolocation)return sinGps();
   navigator.geolocation.getCurrentPosition(p=>{const g=[+p.coords.latitude.toFixed(5),+p.coords.longitude.toFixed(5)];
-    if(r.fecha===fecha&&r.est===v.est){r.gps=g;guardar()}
+    if(!tipo&&r.fecha===fecha&&r.est===v.est){r.gps=g;r.t=1;guardar()}
     cambiaDia(fecha,l=>{const x=l.find(x=>x.id===v.id);if(x)x.gps=g})},sinGps,{timeout:20000,maximumAge:15000,enableHighAccuracy:true});
 }
 let diaRuta='';
@@ -528,18 +548,134 @@ const aTexto=b=>new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.resu
 function ajustes(){
   actual='aj';
   $('#m').innerHTML=`${atras}<h3>Respaldo</h3><p>Todo se guarda en este teléfono. Haz un respaldo seguido y envíalo a un lugar seguro.</p>
-  <button id="ex" class="ve s">Crear respaldo</button><label class="btn s">Restaurar un respaldo<input id="im" type="file" accept=".json" hidden></label><button id="sal">Cerrar sesión</button>`;
+  <button id="ex" class="ve s">Crear respaldo</button><label class="btn s">Restaurar un respaldo<input id="im" type="file" accept=".json" hidden></label><button id="nb" class="az s">☁️ Nube: ver en otros equipos</button><p><small>Cada día se guarda sola una copia de cartera, marcas y recorridos en "Mis archivos" (las últimas 3). Esa copia vive en este teléfono.</small></p><button id="sal">Cerrar sesión</button>`;
+  $('#nb').onclick=()=>abrir(pantallaNube);
   ligaAtras();
   $('#ex').onclick=async()=>{const d=await bd('readonly',s=>s.getAll()),rutas=await bdr('readonly',s=>s.getAll());
     for(const x of d)x.archivo=await aTexto(x.archivo);
     await enviar({nombre:`Respaldo Mi Cartera ${hoy()}.json`,archivo:new Blob([JSON.stringify({R,O,rutas,docs:d})],{type:'application/json'})})};
   $('#im').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());if(!Array.isArray(j.R))throw 1;
     if(!confirm('Se reemplazará la información actual por la del respaldo. ¿Continuar?'))return;
+    if(soloConsulta())return;
     for(const x of j.docs)x.archivo=await(await fetch(x.archivo)).blob();
-    await bd('readwrite',s=>{const q=s.clear();j.docs.forEach(x=>s.put(x));return q});
+    if(!j.auto)await bd('readwrite',s=>{const q=s.clear();j.docs.forEach(x=>s.put(x));return q});
     await bdr('readwrite',s=>{const q=s.clear();j.rutas.forEach(x=>s.put(x));return q});
-    R=j.R;Object.assign(O,j.O);guardar();guardarO();alert('Respaldo restaurado');history.back()}catch(x){alert('Ese archivo no es un respaldo válido')}};
+    R=j.R;Object.assign(O,j.O);nuevaBase();guardar();guardarO();alert('Respaldo restaurado');history.back()}catch(x){alert('Ese archivo no es un respaldo válido')}};
   $('#sal').onclick=()=>{abierto=false;try{sessionStorage.removeItem('cartera-abierto')}catch(e){}history.back()};
+}
+
+</script>
+<script>
+/* Nube (Supabase, almacenamiento privado) y copia diaria automática */
+const leeN=()=>{try{return JSON.parse(localStorage.getItem('cartera-nube'))}catch(e){return null}};
+let N=leeN(),reloj=null,ocupado=false,avisoNube='';
+const guardaN=()=>N?localStorage.setItem('cartera-nube',JSON.stringify(N)):localStorage.removeItem('cartera-nube');
+const baseId=()=>localStorage.getItem('cartera-base')||'1';
+function nuevaBase(){try{localStorage.setItem('cartera-base',String(Date.now()))}catch(e){}}
+function soloConsulta(){if(N?.rol!=='consulta')return false;alert('Este equipo está en modo "Solo consultar". Los cambios se hacen en el teléfono de trabajo.');return true}
+function estadoNube(t){avisoNube=t;const e=$('#nube');if(e)e.textContent=t;const p=$('#ne');if(p)p.textContent=t}
+function programaNube(){if(N?.rol!=='sube'||ocupado==='bajando')return;N.pend=(N.pend||0)+1;guardaN();estadoNube('☁️ Cambios por subir');clearTimeout(reloj);reloj=setTimeout(sincroniza,6000)}
+
+async function auth(tipo,cuerpo,c=N){
+  const r=await fetch(`${c.url}/auth/v1/token?grant_type=${tipo}`,{method:'POST',headers:{apikey:c.key,'content-type':'application/json'},body:JSON.stringify(cuerpo)});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error_description||j.msg||'No se pudo iniciar sesión ('+r.status+')');
+  Object.assign(c,{token:j.access_token,refresh:j.refresh_token,uid:j.user.id,vence:Date.now()+(j.expires_in-60)*1000});
+}
+// Devuelve null si el archivo todavía no existe
+async function nube(ruta,cuerpo){
+  if(Date.now()>N.vence){await auth('refresh_token',{refresh_token:N.refresh});guardaN()}
+  const u=`${N.url}/storage/v1/object/${cuerpo?'':'authenticated/'}cartera/${N.uid}/${ruta}`,h={apikey:N.key,authorization:'Bearer '+N.token};
+  const r=await fetch(u,cuerpo?{method:'POST',headers:{...h,'x-upsert':'true','content-type':cuerpo.type||'application/octet-stream'},body:cuerpo,signal:AbortSignal.timeout(120000)}:{headers:h,cache:'no-store',signal:AbortSignal.timeout(120000)});
+  if(!r.ok){const t=await r.text();if(!cuerpo&&(r.status===404||/not.?found/i.test(t)))return null;throw Error('Nube: error '+r.status)}
+  return cuerpo?true:r.blob();
+}
+const json=o=>new Blob([JSON.stringify(o)],{type:'application/json'});
+const leeEstado=async()=>{const b=await nube('estado.json');return b&&JSON.parse(await b.text())};
+
+async function sube(){
+  if(!R.length)return estadoNube('☁️ Carga la cartera para empezar a subir');
+  const antes=await leeEstado();
+  if(antes&&antes.equipo!==N.equipo&&!N.tomar)return estadoNube('⚠️ Otro equipo está subiendo. Revisa Respaldo > Nube.');
+  const marca=N.pend,base=baseId();
+  if(N.base!==base||!antes){await nube(`base-${base}.json`,json(R));N.base=base;guardaN()}
+  const docs=(await bd('readonly',s=>s.getAll())).filter(d=>d.tipo!=='Copia automática'),lista=[];
+  N.subidos=N.subidos||{};
+  for(const d of docs){const ruta=`doc-${N.equipo}-${d.id}-${d.archivo.size}`;
+    if(!N.subidos[ruta]){await nube(ruta,d.archivo);N.subidos[ruta]=1;guardaN()}
+    lista.push({id:d.id,tipo:d.tipo,nombre:d.nombre,fecha:d.fecha,mime:d.archivo.type,ruta})}
+  const cambios=[];R.forEach((r,i)=>{if(r.t||r.ed||r.fecha||r.aviso)cambios.push([i,r])});
+  const rutas=await bdr('readonly',s=>s.getAll());
+  await nube('estado.json',json({equipo:N.equipo,hora:Date.now(),base,total:R.length,cambios,O,rutas,docs:lista}));
+  N.tomar=false;N.pend=N.pend===marca?0:N.pend;N.hora=Date.now();guardaN();
+  estadoNube('☁️ Guardado en la nube '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}));
+}
+async function baja(forzar){
+  const e=await leeEstado();if(!e)return estadoNube('☁️ La nube todavía está vacía');
+  const cuando='☁️ Datos del teléfono: '+new Date(e.hora).toLocaleString('es-MX');
+  if(!forzar&&N.visto===e.hora)return estadoNube(cuando);
+  let nueva=R;
+  if(forzar||N.base!==e.base||R.length!==e.total){const b=await nube(`base-${e.base}.json`);if(!b)throw Error('Falta la cartera en la nube');nueva=JSON.parse(await b.text())}
+  nueva=[...nueva];e.cambios.forEach(([i,r])=>nueva[i]=r);
+  const tengo=await bd('readonly',s=>s.getAll()),archivos=[];
+  for(const d of e.docs){const ya=tengo.find(x=>x.ruta===d.ruta);const a=ya?ya.archivo:await nube(d.ruta);
+    if(a)archivos.push({id:d.id,tipo:d.tipo,nombre:d.nombre,fecha:d.fecha,ruta:d.ruta,archivo:new Blob([a],{type:d.mime})})}
+  // Primero se descarga todo; solo entonces se reemplaza lo de este equipo
+  R=nueva;localStorage.setItem(KEY,JSON.stringify(R));localStorage.setItem('cartera-base',e.base);
+  Object.assign(O,e.O);localStorage.setItem('cartera-op',JSON.stringify(O));
+  await bd('readwrite',s=>{const q=s.clear();archivos.forEach(a=>s.put(a));return q});
+  await bdr('readwrite',s=>{const q=s.clear();e.rutas.forEach(x=>s.put(x));return q});
+  N.base=e.base;N.visto=e.hora;guardaN();estadoNube(cuando);
+  if(actual===null&&abierto)lista();else if(actual==='rutas')recorridos();
+}
+async function sincroniza(){
+  if(!N||!abierto||ocupado)return;
+  if(!navigator.onLine)return estadoNube('☁️ Sin internet: se intentará después');
+  ocupado=N.rol==='consulta'?'bajando':'subiendo';
+  try{if(N.rol==='consulta')await baja();else if(N.pend||N.tomar)await sube();else estadoNube(N.hora?'☁️ Al día':'')}
+  catch(e){console.error(e);estadoNube('⚠️ No se pudo sincronizar: '+e.message)}
+  finally{ocupado=false}
+}
+addEventListener('online',sincroniza);
+document.addEventListener('visibilitychange',()=>{if(abierto)sincroniza()});
+setInterval(()=>{if(!document.hidden)sincroniza()},60000);
+
+function pantallaNube(){
+  actual='nube';
+  $('#m').innerHTML=`${atras}<h3>Nube</h3><p id="ne">${esc(avisoNube)}</p>`+(N?`<div class="card"><b>${N.rol==='sube'?'📱 Teléfono de trabajo (sube)':'👀 Solo consultar'}</b><br>${esc(N.correo)}</div><button id="ya" class="az s">Sincronizar ahora</button><button id="des" class="rojo">Desconectar este equipo</button>`
+  :`<small>Los datos de la cuenta de Supabase. Solo se escriben una vez en cada equipo.</small>
+  <label class="t">URL del proyecto</label><input id="nu" placeholder="https://xxxx.supabase.co" autocapitalize="off">
+  <label class="t">Llave publicable (nunca la secreta)</label><input id="nk" autocapitalize="off">
+  <label class="t">Correo</label><input id="nc" type="email" autocapitalize="off"><label class="t">Contraseña de la nube</label><input id="np" type="password">
+  <label class="t">Este equipo es</label><select id="nr"><option value="">Elige…</option><option value="sube">Teléfono de trabajo: sube sus datos</option><option value="consulta">Solo consultar (ver lo del teléfono)</option><option value="nuevo">Teléfono nuevo: recuperar y seguir trabajando</option></select>
+  <button id="con" class="ve s">Conectar</button>`);
+  ligaAtras();
+  if(N){$('#ya').onclick=()=>{if(N.rol==='sube')N.pend=(N.pend||0)+1;else N.visto=0;sincroniza()};
+    $('#des').onclick=()=>{if(confirm('¿Desconectar la nube en este equipo?')){N=null;guardaN();estadoNube('');pantallaNube()}};return}
+  $('#con').onclick=async()=>{
+    const v=i=>$(i).value.trim(),rol=v('#nr'),c={url:v('#nu').replace(/\/(rest\/v1)?\/?$/,''),key:v('#nk'),correo:v('#nc')};
+    if(!/^https:\/\/\S+$/.test(c.url)||!c.key||!c.correo||!rol)return alert('Llena todos los datos');
+    if(/^sb_secret_/.test(c.key))return alert('Esa es la llave SECRETA. Usa la publicable.');
+    const b=$('#con');b.disabled=true;b.textContent='Conectando…';
+    try{
+      await auth('password',{email:c.correo,password:$('#np').value},c);
+      c.equipo=Math.random().toString(36).slice(2,10);c.rol=rol==='consulta'?'consulta':'sube';N=c;
+      const e=await leeEstado();
+      if(rol!=='sube'&&R.length&&!confirm('Lo que hay en este equipo se reemplazará con lo de la nube. ¿Continuar?'))throw Error('Cancelado');
+      if(rol==='sube'&&e&&!confirm('La nube ya tiene datos. Se REEMPLAZARÁN con los de este equipo. Si es un teléfono nuevo, cancela y elige "recuperar". ¿Reemplazar?'))throw Error('Cancelado');
+      if(rol==='nuevo'){if(!e)throw Error('La nube está vacía');ocupado='bajando';try{await baja(true)}finally{ocupado=false}}
+      if(c.rol==='sube'){N.tomar=true;N.pend=1;if(rol==='sube'){N.base='';}}
+      guardaN();actual='nube';pantallaNube();await sincroniza();
+    }catch(x){N=null;guardaN();alert(x.message);b.disabled=false;b.textContent='Conectar'}
+  };
+}
+async function copiaDiaria(){
+  if(!R.length||N?.rol==='consulta')return;
+  try{const copias=(await bd('readonly',s=>s.getAll())).filter(d=>d.tipo==='Copia automática'),nombre=`Copia automatica ${hoy()}.json`;
+    if(copias.some(d=>d.nombre===nombre))return;
+    const rutas=await bdr('readonly',s=>s.getAll());
+    await guardarArchivo('Copia automática',nombre,json({auto:true,R,O,rutas,docs:[]}));
+    for(const d of copias.sort((a,b)=>a.id-b.id).slice(0,Math.max(0,copias.length-2)))await bd('readwrite',s=>s.delete(d.id));
+  }catch(e){console.error(e)}
 }
 
 </script>
@@ -559,6 +695,9 @@ function colonias(p){
 const cifras=l=>{const p=l.filter(r=>!r.est);return`${l.length} cuentas (${p.length} pendientes, ${l.filter(recup).length} recuperadas, ${l.filter(r=>r.est&&!recup(r)).length} negativas). Equipos pendientes: ${p.reduce((s,r)=>s+(+r.eq||0),0)}.`};
 // Todo lo que el asistente sabe de la app. El orden importa: primero lo más específico.
 const AYUDA=[
+ [/NUBE|SINCRON|OTRO EQUIPO|DESDE (LA |MI )?COMPU/,'En "Respaldo" toca "Nube". El teléfono de trabajo sube los cambios solo cuando hay internet, y otro equipo con "Solo consultar" puede verlos. Se configura una vez.'],
+ [/AVISO|NO ABR|NO HABIA NADIE/,'Si no abren, entra a la cuenta y toca "No abrieron: dejé aviso de visita". Sigue en Pendientes, en amarillo, y aparece en la pestaña "Avisos".'],
+ [/REGRESAR|VOLVER|ATRAS/,'El botón Regresar y el de atrás del teléfono vuelven a la pantalla anterior.'],
  [/CONTACTO/,'Contacto de confianza: toca el botón rojo SOS, escribe nombre y teléfono y guarda. Después podrás llamarle o mandarle tu ubicación por WhatsApp con un toque.'],
  [/\bSOS\b|EMERGENCIA|AUXILIO|PELIGRO|ROBO|ASALT|911|089/,'El botón rojo SOS (arriba a la derecha) es para emergencias. Ahí puedes llamar al 911, hacer una denuncia anónima al 089, llamar a tu contacto de confianza y mandarle tu ubicación por WhatsApp. Si hay peligro, llama al 911.'],
  [/RECORRIDO|DONDE (ANDUVE|FUI|ESTUVE)|RASTRE|GRAB/,'"Mi recorrido" guarda solo un punto cada vez que marcas una visita: hora, dirección, resultado y ubicación. Elige el día para ver la lista y el dibujo, abrirlo en Google Maps o enviarlo por WhatsApp. Necesitas tener el GPS encendido.'],
@@ -595,7 +734,7 @@ const enlace=r=>({texto:`${r.calle} ${r.num}, ${r.col}${r.est?' ('+r.est+')':''}
 async function responder(p){
   const t=norm(p).replace(/[¿?¡!.,]/g,' '),zm=t.match(/ZONA\s*(\d{1,2}|X)\b/),z=zm&&zm[1],cuenta=t.match(/\b\d{7,10}\b/);
   const pideDatos=/CUANT|CERCA|LISTA|CUALES|QUIEN|PENDIENTE|FALTAN|QUEDAN|HOY|MAS |COLONIA|ZONA|CALLE|BUSCA|CUENTA/.test(t);
-  if(/EMERGENCIA|AUXILIO|PELIGRO|ASALT/.test(t))return{t:AYUDA[1][1]};
+  if(/EMERGENCIA|AUXILIO|PELIGRO|ASALT/.test(t))return{t:buscaAyuda('SOS')[1]};
   if(/^\s*(HOLA|BUENAS|BUENOS|QUE TAL|HEY)/.test(t))return{t:'¡Hola! '+FUNCIONES};
   if(/GRACIAS/.test(t))return{t:'¡Con gusto! Cuídate en el camino.'};
   if(/QUE (PUEDES|SABES|HACES)|FUNCIONES|COMO (FUNCIONA|USO|SE USA) (LA )?(APP|PAGINA)|^\s*AYUDA\s*$/.test(t))return{t:FUNCIONES};
@@ -649,7 +788,7 @@ function chat(){
   <div class="en"><input id="p" placeholder="Escribe tu pregunta"><button id="env" class="az" aria-label="Enviar">➤</button></div>`;
   $('#c').scrollTop=$('#c').scrollHeight;
   $('#cx').onclick=cierraChat;
-  $$('[data-j]').forEach(b=>b.onclick=()=>{const r=H[b.dataset.m].l[b.dataset.j].r;cierraChat();if(actual&&actual.cta){detalle(r);scrollTo(0,0)}else abrir(()=>detalle(r))});
+  $$('[data-j]').forEach(b=>b.onclick=()=>{const r=H[b.dataset.m].l[b.dataset.j].r;cierraChat();abrir(()=>detalle(r))});
   const pregunta=async p=>{p=p.trim();if(!p||pensando)return;pensando=true;H.push({yo:true,t:p});if(!$('#bot').hidden)chat();
     let r;try{r=await responder(p)}catch(e){r={t:'No pude obtener la ubicación. Revisa el permiso y tu internet, o dime en qué colonia estás.'}}
     H.push(r);pensando=false;if(!$('#bot').hidden)chat()};
